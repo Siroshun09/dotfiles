@@ -1,0 +1,80 @@
+name: localhost-proxy
+
+on:
+  pull_request:
+    paths:
+      - "scripts/mac/localhost-proxy/**"
+      - "scripts/mac/bin/install-go.sh"
+      - ".github/workflows/localhost-proxy.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/mac/localhost-proxy/**"
+      - "scripts/mac/bin/install-go.sh"
+      - ".github/workflows/localhost-proxy.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # install.sh changes pf and launchd, so it is tested on a macOS runner
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: zsh -e -u -o pipefail {0}
+        working-directory: scripts/mac/localhost-proxy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install Go
+        run: ../bin/install-go.sh
+      - name: gofmt, vet, test
+        run: |
+          export PATH=$HOME/.local/go/bin:$PATH
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+      - name: install
+        run: |
+          cp routes.local.example routes.local
+          ./install.sh
+          ./install.sh # can be run again
+      - name: check
+        run: |
+          # Stand-in for the SSH LocalForward of agent-box (routes.local)
+          mkdir -p $RUNNER_TEMP/www && echo ok > $RUNNER_TEMP/www/index.html
+          python3 -m http.server --bind 127.0.0.1 --directory $RUNNER_TEMP/www 8700 &
+          sleep 2
+          code() { curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$@"; }
+          check() { test "$(curl -fsS --max-time 5 "$1")" = ok; }
+          check http://agent-box.localhost/
+          check http://term.agent-box.localhost/
+          test "$(code -H 'Host: agent-box.localhost' 'http://[::1]/')" = 200
+          test "$(code http://other.localhost/)" = 421
+          # The rule survives macOS reloading /etc/pf.conf (as at boot)
+          sudo pfctl -f /etc/pf.conf
+          check http://agent-box.localhost/
+          # The LaunchDaemon alone restores the rule
+          sudo pfctl -a com.apple/localhost-proxy -F all
+          sudo launchctl kickstart -k system/io.github.siroshun09.localhost-proxy.pf
+          sleep 2
+          check http://agent-box.localhost/
+          # The LaunchAgent restarts the proxy
+          pkill -f "$HOME/.local/bin/localhost-proxy"
+          sleep 3
+          check http://agent-box.localhost/
+      - name: uninstall
+        run: |
+          ./install.sh --uninstall
+          if curl -fsS --max-time 5 http://agent-box.localhost/; then exit 1; fi
+          test ! -e ~/Library/LaunchAgents/io.github.siroshun09.localhost-proxy.plist
+      - name: logs
+        if: failure()
+        run: |
+          cat ~/Library/Logs/localhost-proxy.log || true
+          sudo pfctl -a com.apple/localhost-proxy -s nat || true
+          launchctl print gui/$UID/io.github.siroshun09.localhost-proxy | grep -E 'state|runs|last exit|pid' || true
+          /usr/bin/log show --last 3m --predicate 'eventMessage CONTAINS "localhost-proxy"' | tail -30 || true
