@@ -1,0 +1,4 @@
+# Copy to routes.local (not tracked by git) and run install.sh again after editing.
+# <name> <port>: http://<name>.localhost and http://*.<name>.localhost are proxied
+# to 127.0.0.1:<port> (usually an SSH LocalForward).
+agent-box 8700
