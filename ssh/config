@@ -1,0 +1,6 @@
+# Included at the top of ~/.ssh/config (scripts/mac/init.sh). Keep host-specific settings in ~/.ssh/config, not here.
+
+# macOS's /etc/ssh/crypto/apple.conf puts ecdh-sha2-nistp256 first in the key exchange list.
+# Remove it so that the post-quantum mlkem768x25519-sha256 is preferred, as in upstream OpenSSH.
+# ~/.ssh/config is read before /etc/ssh, and the first value wins, so this overrides apple.conf.
+KexAlgorithms -ecdh-sha2-nistp256

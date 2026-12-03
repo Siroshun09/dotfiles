@@ -17,3 +17,11 @@ defaults write com.apple.screencapture type png
 cd ~ && ln -sfn dotfiles/.zshrc .zshrc
 cd ~ && ln -sfn dotfiles/.wezterm.lua .wezterm.lua
 cd ~ && ln -sfn dotfiles/.gitconfig .gitconfig
+
+# SSH: include dotfiles/ssh/config at the top of ~/.ssh/config (it must come before any Host block to apply to all hosts)
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+touch ~/.ssh/config
+if ! grep -qxF 'Include ~/dotfiles/ssh/config' ~/.ssh/config; then
+  { echo 'Include ~/dotfiles/ssh/config'; echo; cat ~/.ssh/config; } > ~/.ssh/config.new && mv ~/.ssh/config.new ~/.ssh/config
+fi
+chmod 600 ~/.ssh/config
